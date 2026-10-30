@@ -1,0 +1,12 @@
+# Reinstalled / rebuilt inside the image.
+node_modules
+dist
+
+# VCS.
+.git
+.gitignore
+
+# Local env files — never baked into the image (config comes from defaults or
+# runtime env; see config/ and src/config.ts).
+.env
+.env.*

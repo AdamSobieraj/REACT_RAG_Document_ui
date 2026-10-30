@@ -1,0 +1,38 @@
+# ISO Insight — UI (Vite/React SPA served by nginx).
+#
+# Separate compose project from the backend (E:\PROJEKTY\PYTHON_Document_Analyst_Copilot,
+# project name "iso-insight"). It attaches to the backend's network so nginx can
+# reach the API container by name (iso-insight-api) — same-origin proxy, no CORS.
+#
+#   1. Start the backend:   cd E:\PROJEKTY\PYTHON_Document_Analyst_Copilot
+#                           docker compose up -d
+#   2. Build + start the UI: cd frontend
+#                           docker compose up -d --build
+#   3. Open http://localhost:5173
+#
+# If the backend stack isn't up, the network iso-insight_iso-net won't exist and
+# this compose fails fast — start the backend first.
+
+name: iso-insight-ui
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: iso-insight-ui:latest
+    container_name: iso-insight-ui-web
+    restart: unless-stopped
+    ports:
+      # 5173 on the host to match the Vite dev server (ui_spec §1); the
+      # container listens on 80. Change the left side if 5173 is taken.
+      - '5173:80'
+    networks:
+      - iso-net
+
+networks:
+  iso-net:
+    external: true
+    # Compose prefixes project name + "_" + network name: the backend project
+    # "iso-insight" + its "iso-net" network.
+    name: iso-insight_iso-net

@@ -1,0 +1,13 @@
+{
+  "agent": {
+    "pollIntervalMs": 2000,
+    "minQueryLength": 3,
+    "userId": "anonymous"
+  },
+  "health": {
+    "pollIntervalMs": 30000
+  },
+  "storage": {
+    "conversationKey": "iso-insight.conversation.v1"
+  }
+}
