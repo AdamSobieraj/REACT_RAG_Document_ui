@@ -14,6 +14,15 @@ updates:
         dependency-type: production
       development:
         dependency-type: development
+    # TypeScript 7 cannot be installed with the toolchain we pin: the
+    # released typescript-eslint (8.x) peer-requires typescript <6.1.0, so
+    # a grouped PR bundling the TS 7 bump is unmergeable and its CI fails
+    # in `npm ci` with ERESOLVE. Un-ignore this once a typescript-eslint
+    # release accepts TS 7, and update both packages together in that case.
+    ignore:
+      - dependency-name: typescript
+        versions:
+          - '>= 7.0.0'
 
   - package-ecosystem: github-actions
     directory: /
