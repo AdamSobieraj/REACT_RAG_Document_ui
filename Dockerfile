@@ -10,7 +10,7 @@
 # Node 22 LTS (glibc) satisfies Vite 8. glibc is used (not alpine/musl) so the
 # native build deps (rolldown / lightningcss) always resolve a prebuilt binary
 # from the committed lockfile. This stage is throwaway — only dist/ is copied out.
-FROM node:22-slim AS build
+FROM node:25-slim AS build
 WORKDIR /app
 
 # Install deps first so the layer is cached until the lockfile changes.
