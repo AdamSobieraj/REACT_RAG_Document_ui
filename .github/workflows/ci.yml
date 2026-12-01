@@ -1,0 +1,172 @@
+# CI pipeline for the ISO Insight UI (Vite + React SPA).
+#
+# Jobs:
+#   ci             - format check (Prettier), lint (ESLint), unit tests (Vitest),
+#                    production build (tsc + Vite); uploads dist/ as an artifact.
+#   security-scan  - runs after ci succeeds:
+#                    * npm audit        - production dependency vulnerabilities
+#                    * gitleaks         - hardcoded secrets across the full git history
+#                    * Trivy (filesystem) - repo + lockfile vulnerabilities, secrets, misconfigurations
+#                    * Trivy (image)    - Docker image vulnerabilities, secrets, misconfigurations
+#                    SARIF reports are published to GitHub Code scanning.
+#   codeql         - static application security testing (SAST) for JavaScript/TypeScript.
+#
+# Security notes:
+#   - All third-party actions are pinned to exact release tags.
+#   - The job token is least-privilege (see "permissions" below).
+#   - Trivy fails the pipeline on HIGH/CRITICAL findings; unfixed
+#     vulnerabilities are ignored (no available update yet). Relax to
+#     "CRITICAL" if base-image noise becomes unmanageable.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least-privilege permissions for the automatic GITHUB_TOKEN:
+#   contents: read         - checkout the source code
+#   actions: write         - upload build artifacts
+#   security-events: write - publish SARIF reports to Code scanning
+permissions:
+  contents: read
+  actions: write
+  security-events: write
+
+# Keep a single in-flight run per branch: a newer push or PR update
+# cancels the older run to save runner minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Lint, test & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting (Prettier)
+        run: npx prettier --check .
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Run unit tests (Vitest)
+        run: npm test
+
+      - name: Production build (tsc + Vite)
+        run: npm run build
+
+      - name: Upload production build
+        uses: actions/upload-artifact@v4.39.5
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+
+  security-scan:
+    name: Security scan
+    runs-on: ubuntu-latest
+    needs: ci
+    timeout-minutes: 30
+    steps:
+      # Full history is required so gitleaks can inspect every commit,
+      # not just the tip.
+      - name: Checkout (full history)
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Audit production dependencies (npm audit)
+        # Fails on any HIGH or CRITICAL vulnerability in the
+        # production dependency tree (dev dependencies excluded).
+        run: npm audit --package-lock-only --omit=dev --audit-level=high
+
+      - name: Install gitleaks
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+
+      - name: Scan commit history for secrets (gitleaks)
+        # --redact masks detected values so they are not echoed into logs.
+        run: gitleaks detect --source . --redact --no-banner --verbose --exit-code 1
+
+      - name: Trivy filesystem scan (repository + lockfile)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-filesystem.sarif
+
+      - name: Build Docker image
+        run: docker build --tag iso-insight-ui:ci .
+
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: iso-insight-ui:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-image.sarif
+
+      # Publish reports to Security > Code scanning. Runs even if the scan
+      # step failed, as long as the SARIF file was produced.
+      - name: Publish filesystem scan report
+        if: always() && hashFiles('trivy-filesystem.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v7.0.2
+        with:
+          sarif_file: trivy-filesystem.sarif
+          name: trivy-filesystem
+
+      - name: Publish image scan report
+        if: always() && hashFiles('trivy-image.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v7.0.2
+        with:
+          sarif_file: trivy-image.sarif
+          name: trivy-image
+
+  codeql:
+    name: CodeQL analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v7.0.2
+        with:
+          languages: javascript-typescript
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v7.0.2
+        with:
+          category: "/language:javascript-typescript"
