@@ -13,6 +13,9 @@ dist-ssr
 coverage
 *.local
 
+# Local helper script — not part of the repo
+claude-lm.sh
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
