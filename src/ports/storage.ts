@@ -7,4 +7,10 @@ import type { Conversation } from '../domain/conversation'
 export interface ConversationStorage {
   load(): Conversation | null
   save(conversation: Conversation): void
+  /**
+   * Cross-tab sync: notify when ANOTHER tab writes the conversation (the
+   * browser's "storage" event never fires in the tab that wrote). Returns an
+   * unsubscribe function; adapters without cross-tab support return a no-op.
+   */
+  subscribe(listener: (conversation: Conversation) => void): () => void
 }

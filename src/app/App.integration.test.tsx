@@ -254,6 +254,9 @@ describe('App integration (real wiring, MSW backend)', () => {
       http.post('*/agent/query', () =>
         HttpResponse.json({ detail: 'broker down' }, { status: 503 }),
       ),
+      // The health endpoint reports the outage too (503 → "degraded"): without
+      // this the default "ok" handler would mask the banner.
+      http.get('*/agent/health', () => HttpResponse.json({ status: 'degraded' }, { status: 503 })),
     )
 
     renderApp()

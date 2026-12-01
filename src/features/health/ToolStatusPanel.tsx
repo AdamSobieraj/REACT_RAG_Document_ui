@@ -23,8 +23,9 @@ export default function ToolStatusPanel({ view }: { view: ToolStatusView }) {
           <>
             {view.connected.length > 0 ? (
               <ul className="space-y-1">
-                {view.connected.map((tool) => (
-                  <li key={tool} className="flex items-center gap-1.5">
+                {view.connected.map((tool, index) => (
+                  // Names can repeat across workers — index in the key, like startupErrors.
+                  <li key={`${tool}-${index}`} className="flex items-center gap-1.5">
                     <span
                       aria-hidden="true"
                       className="h-1.5 w-1.5 shrink-0 rounded-full bg-green-500"

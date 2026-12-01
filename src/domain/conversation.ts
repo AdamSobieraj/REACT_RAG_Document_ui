@@ -58,8 +58,13 @@ function normalizeResult(value: unknown): QueryResult | null {
     final_answer: value.final_answer,
     audit_status: typeof value.audit_status === 'string' ? value.audit_status : 'ok',
     confidence: typeof value.confidence === 'number' ? value.confidence : 0,
-    sources: Array.isArray(value.sources) ? (value.sources as QueryResult['sources']) : [],
-    audit_log: Array.isArray(value.audit_log) ? (value.audit_log as QueryResult['audit_log']) : [],
+    // Array entries are untrusted too — keep only records, drop scalars/nulls.
+    sources: Array.isArray(value.sources)
+      ? (value.sources.filter(isRecord) as QueryResult['sources'])
+      : [],
+    audit_log: Array.isArray(value.audit_log)
+      ? (value.audit_log.filter(isRecord) as QueryResult['audit_log'])
+      : [],
     thread_id: typeof value.thread_id === 'string' ? value.thread_id : '',
   }
 }

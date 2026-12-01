@@ -51,4 +51,22 @@ describe('SourceList', () => {
     expect(screen.getByText('DOC-7')).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
+
+  it('never renders a non-http(s) url as a link (untrusted document content)', () => {
+    render(
+      <SourceList
+        sources={[
+          { source_id: 's-js', url: 'javascript:alert(1)' },
+          { source_id: 's-data', url: 'data:text/html;base64,PHNjcmlwdD4=' },
+          { source_id: 's-rel', url: '/relative/path' },
+        ]}
+      />,
+    )
+
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    // Each disallowed url degrades to its plain-text label.
+    expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument()
+    expect(screen.getByText('data:text/html;base64,PHNjcmlwdD4=')).toBeInTheDocument()
+    expect(screen.getByText('/relative/path')).toBeInTheDocument()
+  })
 })

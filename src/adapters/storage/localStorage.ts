@@ -39,5 +39,27 @@ export function createLocalStorageConversationStorage(
     }
   }
 
-  return { load, save }
+  // Cross-tab sync: the browser delivers "storage" events to every OTHER
+  // document that has the key, so a tab adopts the conversation its sibling
+  // tab persisted. Events for other keys, removals (newValue === null) and
+  // corrupt JSON are ignored, exactly like load() ignores them.
+  function subscribe(listener: (conversation: Conversation) => void): () => void {
+    function onStorageChange(event: StorageEvent): void {
+      if (event.key !== key || event.newValue === null) return
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(event.newValue)
+      } catch {
+        return
+      }
+      const conversation = normalizeConversation(parsed, fallbackLabel)
+      if (conversation !== null) listener(conversation)
+    }
+    window.addEventListener('storage', onStorageChange)
+    return () => {
+      window.removeEventListener('storage', onStorageChange)
+    }
+  }
+
+  return { load, save, subscribe }
 }

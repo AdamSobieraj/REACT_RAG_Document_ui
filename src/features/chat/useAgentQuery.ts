@@ -9,8 +9,10 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, BrokerDownError, GuardrailBlockedError } from '../../domain/errors'
 import { queryKeys } from '../../domain/keys'
 import type { AssistantMessage, ChatMessage } from '../../domain/conversation'
+import type { HealthState } from '../../domain/health'
 import type { TaskStatusResponse } from '../../schemas/api'
 import { STRINGS } from '../../shared/i18n/strings'
+import { randomId } from '../../shared/randomId'
 import { useConfig, useHttp, useStorage } from '../../shared/appContext'
 
 interface ActiveTask {
@@ -60,7 +62,12 @@ function pendingBubble(
   }
 }
 
-export function useAgentQuery(): UseAgentQueryResult {
+// A broker that answers 503 once may merely flap — the task stays in flight.
+// But one that stays down must not trap the user in "analizuję…" forever: after
+// this many consecutive failed polls the pending bubble folds into a failure.
+const BROKER_DOWN_POLL_LIMIT = 5
+
+export function useAgentQuery(health: HealthState): UseAgentQueryResult {
   const http = useHttp()
   const storage = useStorage()
   const config = useConfig()
@@ -73,7 +80,11 @@ export function useAgentQuery(): UseAgentQueryResult {
 
   const busyRef = useRef(false)
 
-  const { data: task, error: taskError } = useQuery({
+  const {
+    data: task,
+    error: taskError,
+    errorUpdateCount,
+  } = useQuery({
     queryKey: queryKeys.agentTask(activeTask?.taskId ?? null),
     queryFn: () => {
       if (activeTask === null) throw new Error('getTask called with no active task')
@@ -88,7 +99,13 @@ export function useAgentQuery(): UseAgentQueryResult {
     refetchIntervalInBackground: true,
   })
 
-  const brokerDown = submitBrokerDown || taskError instanceof BrokerDownError
+  // Advisory banner, derived so it can never outlive its cause:
+  //  - a submit 503, masked while the broker is healthy again (it may have
+  //    flapped since — "ok" means the user can simply resend),
+  //  - a task whose polling keeps hitting 503 (the fold below gives up on it).
+  const brokerDown =
+    (submitBrokerDown && health !== 'ok') ||
+    (activeTask !== null && taskError instanceof BrokerDownError)
 
   // Terminal states: fold the final bubble into history and clear the in-flight
   // task. Done during render (not in an effect) so there is no frame where a
@@ -110,6 +127,21 @@ export function useAgentQuery(): UseAgentQueryResult {
         },
       ])
       setActiveTask(null)
+    } else if (taskError instanceof BrokerDownError && errorUpdateCount >= BROKER_DOWN_POLL_LIMIT) {
+      // Persistent 503s: the broker is not coming back — fold the pending
+      // bubble into a retryable failure instead of polling forever.
+      setHistory((prev) => [
+        ...prev,
+        {
+          id: activeTask.assistantId,
+          role: 'assistant',
+          phase: 'failure',
+          query: activeTask.query,
+          result: null,
+          error: STRINGS.taskBrokerDown,
+        },
+      ])
+      setActiveTask(null)
     }
   }
 
@@ -120,6 +152,20 @@ export function useAgentQuery(): UseAgentQueryResult {
   useEffect(() => {
     storage.save({ threadId, messages: history })
   }, [history, threadId, storage])
+
+  // Cross-tab sync: adopt the conversation a sibling tab wrote to the shared
+  // storage — but only while this tab is idle. While a task is in flight this
+  // tab owns the transcript; overwriting it mid-flight would corrupt the
+  // pending bubble.
+  useEffect(() => {
+    if (activeTask !== null || submitting) return
+    return storage.subscribe((incoming) => {
+      setHistory((prev) =>
+        JSON.stringify(prev) === JSON.stringify(incoming.messages) ? prev : incoming.messages,
+      )
+      setThreadId((prev) => (prev === incoming.threadId ? prev : incoming.threadId))
+    })
+  }, [activeTask, submitting, storage])
 
   const messages = useMemo<ChatMessage[]>(() => {
     if (activeTask === null) return history
@@ -134,7 +180,7 @@ export function useAgentQuery(): UseAgentQueryResult {
         .submitQuery({
           query,
           user_id: config.agent.userId,
-          thread_id: threadId ?? crypto.randomUUID(),
+          thread_id: threadId ?? randomId(),
         })
         .then(
           (response) => {
@@ -149,7 +195,7 @@ export function useAgentQuery(): UseAgentQueryResult {
             if (error instanceof GuardrailBlockedError) {
               setHistory((prev) => [
                 ...prev,
-                { id: crypto.randomUUID(), role: 'system', kind: 'blocked', text: error.message },
+                { id: randomId(), role: 'system', kind: 'blocked', text: error.message },
               ])
             } else if (error instanceof BrokerDownError) {
               setSubmitBrokerDown(true)
@@ -157,7 +203,7 @@ export function useAgentQuery(): UseAgentQueryResult {
               setHistory((prev) => [
                 ...prev,
                 {
-                  id: crypto.randomUUID(),
+                  id: randomId(),
                   role: 'system',
                   kind: 'error',
                   text: STRINGS.sendFailed,
@@ -174,8 +220,8 @@ export function useAgentQuery(): UseAgentQueryResult {
     (rawQuery: string): void => {
       const query = rawQuery.trim()
       if (busyRef.current || query.length < config.agent.minQueryLength) return
-      setHistory((prev) => [...prev, { id: crypto.randomUUID(), role: 'user', text: query }])
-      submitTask(query, crypto.randomUUID())
+      setHistory((prev) => [...prev, { id: randomId(), role: 'user', text: query }])
+      submitTask(query, randomId())
     },
     [submitTask, config],
   )

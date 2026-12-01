@@ -51,4 +51,14 @@ describe('ToolStatusPanel', () => {
 
     expect(screen.getByText(STRINGS.toolStatusEmpty)).toBeInTheDocument()
   })
+
+  it('lists duplicate tool names without key collisions', () => {
+    renderWithApp(
+      <ToolStatusPanel
+        view={{ state: 'available', connected: ['search', 'search'], startupErrors: [] }}
+      />,
+    )
+
+    expect(screen.getAllByText('search')).toHaveLength(2)
+  })
 })

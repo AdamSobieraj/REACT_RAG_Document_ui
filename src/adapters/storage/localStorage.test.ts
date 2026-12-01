@@ -72,4 +72,46 @@ describe('createLocalStorageConversationStorage', () => {
     })
     expect(() => storage.save({ threadId: 'th-1', messages: [USER] })).not.toThrow()
   })
+
+  it('subscribe: fires with the normalized conversation when another tab writes the key', () => {
+    const listener = vi.fn()
+    const unsubscribe = storage.subscribe(listener)
+
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: KEY,
+        newValue: JSON.stringify({ threadId: 'th-1', messages: [USER] }),
+      }),
+    )
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(listener).toHaveBeenCalledWith({ threadId: 'th-1', messages: [USER] })
+    unsubscribe()
+  })
+
+  it('subscribe: ignores other keys, removals and corrupt JSON', () => {
+    const listener = vi.fn()
+    storage.subscribe(listener)
+
+    window.dispatchEvent(new StorageEvent('storage', { key: 'other', newValue: '{}' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: null }))
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: '{not json' }))
+
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('subscribe: stops firing after unsubscribe', () => {
+    const listener = vi.fn()
+    const unsubscribe = storage.subscribe(listener)
+    unsubscribe()
+
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: KEY,
+        newValue: JSON.stringify({ threadId: 'th-1', messages: [USER] }),
+      }),
+    )
+
+    expect(listener).not.toHaveBeenCalled()
+  })
 })

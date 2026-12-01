@@ -21,6 +21,8 @@ export function fakeStorage(): ConversationStorage {
     save: (conversation) => {
       stored = conversation
     },
+    // An in-memory fake has no sibling tab to sync with — no-op subscription.
+    subscribe: () => () => {},
   }
 }
 

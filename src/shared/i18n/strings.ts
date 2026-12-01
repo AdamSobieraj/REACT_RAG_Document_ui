@@ -15,6 +15,8 @@ export const STRINGS = {
   resultUnavailable: 'Nie udało się pobrać wyniku analizy.',
   sendFailed: 'Nie udało się wysłać pytania. Spróbuj ponownie.',
   brokerDownBanner: 'Worker niedostępny — spróbuj ponownie',
+  // Failure bubble for a task the broker never answered (persistent 503s).
+  taskBrokerDown: 'Analiza nie została ukończona — worker niedostępny. Wyślij ponownie.',
   // Phase 3 — multi-turn + history
   newConversation: 'Nowa rozmowa',
   retry: 'Wyślij ponownie',

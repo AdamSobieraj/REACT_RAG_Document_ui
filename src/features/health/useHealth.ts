@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { queryKeys } from '../../domain/keys'
 import { useConfig, useHttp } from '../../shared/appContext'
+import type { HealthState } from '../../domain/health'
 
-// 'standby' = the neutral state before the first poll has resolved.
-export type HealthState = 'standby' | 'ok' | 'degraded' | 'offline'
+// 'standby' = the neutral state before the first poll has resolved. The type
+// itself lives in the domain so other features (the chat banner) can read it
+// without importing this feature; re-exported for the existing importers.
+export type { HealthState }
 
 /**
  * Advisory backend health indicator, polled every 30 s.

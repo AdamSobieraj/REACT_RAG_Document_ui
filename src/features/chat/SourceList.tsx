@@ -10,6 +10,21 @@ import { STRINGS } from '../../shared/i18n/strings'
  * The contract is open-ended, so `source_type` is shown verbatim as a chip
  * (no mapping), and every optional field is treated as "may be missing".
  */
+
+// The url comes from indexed document content — untrusted. Only http(s) links
+// become clickable; anything else (javascript:, data:, relative, malformed)
+// degrades to the plain-text label so it can never execute. Parsed without a
+// base: window.location is banned in this layer, and a relative url from a
+// document has no page meaning anyway.
+function safeHref(url: string): string | null {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
+}
+
 export default function SourceList({ sources }: { sources: SourceOut[] }) {
   if (sources.length === 0) return null
 
@@ -21,6 +36,7 @@ export default function SourceList({ sources }: { sources: SourceOut[] }) {
       <ul className="space-y-3 border-t border-blue-100 px-3 py-3">
         {sources.map((source, index) => {
           const label = source.title ?? source.url ?? source.source_id ?? STRINGS.sourceUnknown
+          const href = source.url ? safeHref(source.url) : null
           return (
             <li key={source.source_id ?? index} className="flex flex-col gap-1 text-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -29,9 +45,9 @@ export default function SourceList({ sources }: { sources: SourceOut[] }) {
                     {source.source_type}
                   </span>
                 )}
-                {source.url ? (
+                {href !== null ? (
                   <a
-                    href={source.url}
+                    href={href}
                     target="_blank"
                     rel="noreferrer noopener"
                     className="font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"

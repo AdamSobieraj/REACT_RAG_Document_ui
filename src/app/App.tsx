@@ -12,7 +12,7 @@ import { STRINGS } from '../shared/i18n/strings'
 export default function App() {
   const health = useHealth()
   const toolStatus = useToolStatus()
-  const { messages, inFlight, brokerDown, send, retry, reset } = useAgentQuery()
+  const { messages, inFlight, brokerDown, send, retry, reset } = useAgentQuery(health)
   const mainRef = useRef<HTMLElement>(null)
 
   // Keep the newest message in view; plain scrollTop so it is a no-op in jsdom.

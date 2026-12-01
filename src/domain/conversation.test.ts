@@ -112,6 +112,47 @@ describe('normalizeConversation', () => {
     })
   })
 
+  it('drops non-record entries from sources and audit_log (devtools edits)', () => {
+    const raw = {
+      threadId: 'th-1',
+      messages: [
+        {
+          id: 'm-2',
+          role: 'assistant',
+          phase: 'success',
+          query: 'Pytanie',
+          result: {
+            final_answer: 'Odpowiedź',
+            sources: [null, 'tekst', 42, { source_id: 's-1', title: 'Źródło' }],
+            audit_log: ['błąd', 7, { step: 'plan', status: 'done' }],
+          },
+          error: null,
+        },
+      ],
+    }
+
+    expect(normalizeConversation(raw, FALLBACK)).toEqual({
+      threadId: 'th-1',
+      messages: [
+        {
+          id: 'm-2',
+          role: 'assistant',
+          phase: 'success',
+          query: 'Pytanie',
+          result: {
+            final_answer: 'Odpowiedź',
+            audit_status: 'ok',
+            confidence: 0,
+            sources: [{ source_id: 's-1', title: 'Źródło' }],
+            audit_log: [{ step: 'plan', status: 'done' }],
+            thread_id: '',
+          },
+          error: null,
+        },
+      ],
+    })
+  })
+
   it('keeps threadId null when the stored value is not a string', () => {
     expect(normalizeConversation({ threadId: 42, messages: [USER] }, FALLBACK)).toEqual({
       threadId: null,
