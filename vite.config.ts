@@ -19,6 +19,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // The e2e specs belong to Playwright (see playwright.config.ts) and
+    // must not be picked up by Vitest's default **/*.spec.* glob. Setting
+    // "exclude" overrides the defaults, so re-list node_modules and dist.
+    exclude: ['e2e/**', '**/node_modules/**', '**/dist/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
