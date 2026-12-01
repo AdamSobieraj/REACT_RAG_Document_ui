@@ -101,6 +101,30 @@ describe('submitQuery', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(0)
   })
+
+  it('maps an unparseable 202 body to ApiError (a contract break, not a SyntaxError)', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 202,
+      ok: true,
+      json: async () => {
+        throw new SyntaxError('Unexpected token')
+      },
+    } as unknown as Response)
+
+    const error = await catchError(http.submitQuery({ query: 'abc' }))
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(202)
+  })
+
+  it('maps a 202 body with the wrong shape to ApiError', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(202, { task_id: 123 }))
+
+    const error = await catchError(http.submitQuery({ query: 'abc' }))
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(202)
+  })
 })
 
 describe('getTask', () => {
@@ -146,6 +170,15 @@ describe('getTask', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(404)
   })
+
+  it('maps a 200 body with the wrong shape to ApiError', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { task_id: 't-1', status: 'NOPE' }))
+
+    const error = await catchError(http.getTask('t-1'))
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(200)
+  })
 })
 
 describe('getHealth', () => {
@@ -169,6 +202,15 @@ describe('getHealth', () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(0)
+  })
+
+  it('rejects with ApiError carrying the HTTP status on other statuses (e.g. 500)', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(500, { detail: 'boom' }))
+
+    const error = await catchError(http.getHealth())
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(500)
   })
 })
 
@@ -223,5 +265,14 @@ describe('getToolStatus', () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(0)
+  })
+
+  it('maps a 200 body with the wrong shape to ApiError', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { connected: 'not-an-array' }))
+
+    const error = await catchError(http.getToolStatus())
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(200)
   })
 })

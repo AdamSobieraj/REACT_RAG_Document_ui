@@ -1,8 +1,15 @@
-import { screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BrokerDownError } from '../domain/errors'
 import { STRINGS } from '../shared/i18n/strings'
 import { renderWithApp } from '../test/context'
 import App from './App'
+
+// Without cleanup the second <App> would collide with the first one's
+// id="question" label and its composer's accessible name would double up.
+afterEach(() => {
+  cleanup()
+})
 
 describe('App', () => {
   it('renders the chat shell with the live health pill', () => {
@@ -29,5 +36,53 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: STRINGS.send })).toBeInTheDocument()
     // No task in flight yet — "Nowa rozmowa" is available.
     expect(screen.getByRole('button', { name: STRINGS.newConversation })).toBeEnabled()
+  })
+
+  it('shows the advisory banner when the submit fails with a BrokerDownError', async () => {
+    renderWithApp(<App />, {
+      context: {
+        http: {
+          submitQuery: vi.fn().mockRejectedValue(new BrokerDownError()),
+          getTask: vi.fn(),
+          getHealth: vi.fn().mockResolvedValue({ status: 'ok' }),
+          getToolStatus: () => new Promise<never>(() => {}),
+        },
+      },
+    })
+
+    const textarea = screen.getByRole('textbox', { name: STRINGS.composerPlaceholder })
+    fireEvent.change(textarea, { target: { value: 'ISO' } })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+
+    await waitFor(() => expect(screen.getByText(STRINGS.brokerDownBanner)).toBeInTheDocument())
+    // The health answer resolved "ok" — the pill left standby.
+    await waitFor(() => expect(screen.getByText(STRINGS.healthOk)).toBeInTheDocument())
+  })
+
+  it('disables "Nowa rozmowa" while a task is in flight', async () => {
+    renderWithApp(<App />, {
+      context: {
+        http: {
+          submitQuery: vi.fn().mockResolvedValue({
+            task_id: 't-1',
+            thread_id: 'th-1',
+            status: 'QUEUED',
+            status_url: '/agent/tasks/t-1',
+          }),
+          // The task never settles — the composer and the reset stay locked.
+          getTask: () => new Promise<never>(() => {}),
+          getHealth: () => new Promise<never>(() => {}),
+          getToolStatus: () => new Promise<never>(() => {}),
+        },
+      },
+    })
+
+    const textarea = screen.getByRole('textbox', { name: STRINGS.composerPlaceholder })
+    fireEvent.change(textarea, { target: { value: 'ISO' } })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: STRINGS.newConversation })).toBeDisabled(),
+    )
   })
 })

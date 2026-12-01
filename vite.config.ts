@@ -19,5 +19,29 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'lcov'],
+      // AppProviders is thin wiring of two providers (no logic of its own);
+      // main/bootstrap are entrypoints jsdom never executes; src/test is test
+      // infrastructure, not production code.
+      exclude: [
+        'coverage/**',
+        'dist/**',
+        '**/*.d.ts',
+        'src/**/*.test.{ts,tsx}',
+        'src/test/**',
+        'src/main.tsx',
+        'src/bootstrap.ts',
+        'src/app/AppProviders.tsx',
+      ],
+      // Ratcheted down from the measured suite — CI fails if coverage falls below.
+      thresholds: {
+        statements: 90,
+        branches: 85,
+        functions: 90,
+        lines: 90,
+      },
+    },
   },
 })

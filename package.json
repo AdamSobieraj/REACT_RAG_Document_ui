@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "check": "prettier --check . && tsc --noEmit && eslint . && vitest run && vite build",
     "preview": "vite preview"
@@ -33,6 +34,7 @@
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "^6.1.2",
+    "@vitest/coverage-v8": "^5.0.5",
     "eslint": "9.39.5",
     "eslint-import-resolver-node": "^0.3.9",
     "eslint-plugin-boundaries": "^7.4.0",

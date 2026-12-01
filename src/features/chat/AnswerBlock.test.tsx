@@ -99,4 +99,64 @@ describe('AnswerBlock', () => {
     const link = screen.getByRole('link', { name: 'ISO 9001:2015' })
     expect(link).toHaveAttribute('href', 'https://iso.example.com/9001')
   })
+
+  it('renders the remaining markdown elements: h1, h3, lists, blockquote, hr, links, inline code', () => {
+    const { container } = render(
+      <AnswerBlock
+        result={result({
+          // No sources — the sources <ul> would blur the list-tag assertions.
+          sources: [],
+          final_answer: [
+            '# Tytuł h1',
+            '',
+            '### Tytuł h3',
+            '',
+            '- pierwszy',
+            '- drugi',
+            '',
+            '1. krok pierwszy',
+            '2. krok drugi',
+            '',
+            '> cytat z normy',
+            '',
+            '---',
+            '',
+            '[norma](https://iso.example.com) oraz `kod`',
+          ].join('\n'),
+        })}
+      />,
+    )
+
+    // The markdown headings demote one level below the page's single <h1>.
+    expect(screen.getByRole('heading', { name: 'Tytuł h1' }).tagName).toBe('H2')
+    expect(screen.getByRole('heading', { name: 'Tytuł h3' }).tagName).toBe('H4')
+
+    expect(
+      screen
+        .getAllByRole('list')
+        .map((list) => list.tagName)
+        .sort(),
+    ).toEqual(['OL', 'UL'])
+    expect(screen.getByText('pierwszy')).toBeInTheDocument()
+    expect(screen.getByText('krok pierwszy')).toBeInTheDocument()
+    expect(screen.getByText('cytat z normy').closest('blockquote')).not.toBeNull()
+    expect(container.querySelector('hr')).not.toBeNull()
+
+    const link = screen.getByRole('link', { name: 'norma' })
+    expect(link).toHaveAttribute('href', 'https://iso.example.com')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noreferrer noopener')
+    expect(screen.getByText('kod').tagName).toBe('CODE')
+  })
+
+  it('maps the degraded audit statuses to the red tone', () => {
+    const { rerender } = render(<AnswerBlock result={result({ audit_status: 'error' })} />)
+
+    expect(screen.getByText(AUDIT_STATUS_LABELS.error).closest('span')).toHaveClass('bg-red-50')
+
+    rerender(<AnswerBlock result={result({ audit_status: 'missing_sources' })} />)
+    expect(screen.getByText(AUDIT_STATUS_LABELS.missing_sources).closest('span')).toHaveClass(
+      'bg-red-50',
+    )
+  })
 })

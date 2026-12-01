@@ -331,6 +331,11 @@ imports only feature public APIs. `fetch`, `localStorage`, `console.*`, and
   adapter test exercises the real `fetch` boundary (the network is stubbed at
   `fetch()`, not the `AgentHttp` port).
 - There is no e2e suite and no pixel/layout tests — behavior, not rendering.
+- **Coverage is enforced.** `npm run test:coverage` (v8 provider, also run in
+  CI) fails if statements, branches, functions, or lines drop below the
+  thresholds in `vite.config.ts` (currently 90/85/90/90, measured at ~96/94/96/97).
+  Test infrastructure (`src/test/`), the jsdom-unreachable entrypoints
+  (`main.tsx`, `bootstrap.ts`) and the thin `AppProviders` wiring are excluded.
 
 Run it with `npm run test`, or as part of the gate: `npm run check`.
 
