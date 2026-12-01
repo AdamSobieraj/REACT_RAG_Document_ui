@@ -362,7 +362,10 @@ jobs:
           tar -xzf /tmp/syft.tar.gz -C /tmp syft
           sudo install /tmp/syft /usr/local/bin/syft
           REPO="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
-          syft image "ghcr.io/${REPO}:sha-${GITHUB_SHA}" \
+          # syft 1.57.x has no `image` subcommand — image scans run under
+          # `syft scan`. The runner has a Docker daemon, so syft reads the
+          # image we just built locally instead of pulling it from GHCR.
+          syft scan "ghcr.io/${REPO}:sha-${GITHUB_SHA}" \
             --output cyclonedx-json=iso-insight-ui.sbom
           sha256sum iso-insight-ui.sbom > iso-insight-ui.sbom.sha256
 
