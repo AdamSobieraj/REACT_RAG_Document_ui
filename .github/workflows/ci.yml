@@ -144,12 +144,16 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: trivy-filesystem.sarif
+          # Unique category per upload: GitHub allows one SARIF upload per
+          # job per tool+category, and both reports come from the "Trivy" tool.
+          category: trivy-filesystem
 
       - name: Publish image scan report
         if: always() && hashFiles('trivy-image.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: trivy-image.sarif
+          category: trivy-image
 
   codeql:
     name: CodeQL analysis
