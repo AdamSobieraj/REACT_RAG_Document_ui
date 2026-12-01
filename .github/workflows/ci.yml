@@ -228,7 +228,7 @@ jobs:
       # step failed, as long as the SARIF file was produced.
       - name: Publish filesystem scan report
         if: always() && hashFiles('trivy-filesystem.sarif') != ''
-        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-filesystem.sarif
           # Unique category per upload: GitHub allows one SARIF upload per
@@ -237,7 +237,7 @@ jobs:
 
       - name: Publish image scan report
         if: always() && hashFiles('trivy-image.sarif') != ''
-        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-image.sarif
           category: trivy-image
