@@ -19,12 +19,29 @@ import {
   type ToolStatusResponse,
 } from '../../schemas/api'
 
-async function fetchWithNetworkError(url: string, init?: RequestInit): Promise<Response> {
+const DEFAULT_TIMEOUT_MS = 30_000
+
+// A request that does not settle within the deadline is aborted: a hung
+// backend must not pin the UI in "analizuję…" forever. The abort is told
+// apart from a plain network failure by the error message (both are
+// status-0 ApiErrors, so the status→error mapping is unchanged).
+async function fetchWithNetworkError(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    return await fetch(url, init)
+    return await fetch(url, { ...init, signal: controller.signal })
   } catch {
+    if (controller.signal.aborted) {
+      throw new ApiError('Network error: request timed out', 0)
+    }
     // No response at all (connection refused, proxy down, offline) — status 0.
     throw new ApiError('Network error: backend unreachable', 0)
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -49,14 +66,25 @@ async function readDetail(response: Response): Promise<string | null> {
   return null
 }
 
-export function createAgentHttp(): AgentHttp {
+export interface AgentHttpOptions {
+  // Per-request timeout in milliseconds (injectable mainly for tests).
+  // Default: 30 s.
+  timeoutMs?: number
+}
+
+export function createAgentHttp(options: AgentHttpOptions = {}): AgentHttp {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   return {
     async submitQuery(request: QueryRequest): Promise<SubmitResponse> {
-      const response = await fetchWithNetworkError('/agent/query', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      })
+      const response = await fetchWithNetworkError(
+        '/agent/query',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        },
+        timeoutMs,
+      )
 
       if (response.status === 202) {
         const parsed = SubmitResponseSchema.safeParse(await readBody(response, 'Submit'))
@@ -75,7 +103,11 @@ export function createAgentHttp(): AgentHttp {
     },
 
     async getTask(taskId: string): Promise<TaskStatusResponse> {
-      const response = await fetchWithNetworkError(`/agent/tasks/${encodeURIComponent(taskId)}`)
+      const response = await fetchWithNetworkError(
+        `/agent/tasks/${encodeURIComponent(taskId)}`,
+        undefined,
+        timeoutMs,
+      )
 
       if (response.ok) {
         const parsed = TaskStatusResponseSchema.safeParse(await readBody(response, 'Task status'))
@@ -91,7 +123,7 @@ export function createAgentHttp(): AgentHttp {
 
     // 503 is not an error here — it is the "degraded" state, which the hook renders amber.
     async getHealth(): Promise<HealthResponse> {
-      const response = await fetchWithNetworkError('/agent/health')
+      const response = await fetchWithNetworkError('/agent/health', undefined, timeoutMs)
 
       if (response.status === 200) return { status: 'ok' }
       if (response.status === 503) return { status: 'degraded' }
@@ -103,7 +135,7 @@ export function createAgentHttp(): AgentHttp {
     // startup_errors } is a superset of ToolStatusResponse, so the schema
     // (strip mode) keeps the two MCP fields and drops the rest.
     async getToolStatus(): Promise<ToolStatusResponse> {
-      const response = await fetchWithNetworkError('/agent/health')
+      const response = await fetchWithNetworkError('/agent/health', undefined, timeoutMs)
 
       if (response.ok) {
         const parsed = ToolStatusResponseSchema.safeParse(await readBody(response, 'Tool status'))

@@ -10,6 +10,12 @@
 // Both schemas are real UI dependencies of that one endpoint:
 //   HealthResponseSchema     - the advisory health pill (useHealth)
 //   ToolStatusResponseSchema - the per-worker MCP panel (useToolStatus)
+//
+// The node types reference is deliberate: tsconfig restricts ambient types
+// to vite/client (no Node globals in app code), but this test runs on the
+// Node side of vitest and reads its own environment through process.env.
+
+/// <reference types="node" />
 
 import { describe, expect, it } from 'vitest'
 import { HealthResponseSchema, ToolStatusResponseSchema } from './api'
@@ -19,6 +25,9 @@ const HAS_BACKEND = BACKEND_URL !== undefined && BACKEND_URL.length > 0
 
 describe.runIf(HAS_BACKEND)('backend contract: GET /agent/health', () => {
   it('answers 200 with an application/json body both UI schemas accept', async () => {
+    // The suite only runs when BACKEND_URL is set — the guard exists for the
+    // type system, not as a runtime path.
+    if (BACKEND_URL === undefined) return
     const base = BACKEND_URL.replace(/\/+$/, '')
     const response = await fetch(`${base}/agent/health`)
 

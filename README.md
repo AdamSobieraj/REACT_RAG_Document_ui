@@ -56,15 +56,15 @@ The UI also polls `/agent/health` every 30 s and shows a live status pill
 
 ## Tech stack
 
-| Concern        | Choice                                                 |
-| -------------- | ------------------------------------------------------ |
-| Framework      | React 18 + Vite + TypeScript (`strict`, no `any`)      |
-| Server state   | TanStack Query v5 (task polling + health)              |
-| Data contracts | zod v4, parsed at the adapter boundary, `z.infer`      |
-| Styling        | Tailwind CSS (blue theme)                              |
-| Answer render  | react-markdown + remark-gfm                            |
-| Testing        | Vitest + Testing Library + MSW                         |
-| Quality gates  | ESLint 9 (flat) + `eslint-plugin-boundaries`, Prettier |
+| Concern        | Choice                                                  |
+| -------------- | ------------------------------------------------------- |
+| Framework      | React 18 + Vite + TypeScript (`strict`, no `any`)       |
+| Server state   | TanStack Query v5 (task polling + health)               |
+| Data contracts | zod v4, parsed at the adapter boundary, `z.infer`       |
+| Styling        | Tailwind CSS (blue theme)                               |
+| Answer render  | react-markdown + remark-gfm                             |
+| Testing        | Vitest + Testing Library + MSW + Playwright (e2e + axe) |
+| Quality gates  | ESLint 9 (flat) + `eslint-plugin-boundaries`, Prettier  |
 
 The codebase follows a **hexagonal (ports & adapters)** layout: features and
 domain logic depend only on interfaces in `ports/`; concrete implementations
@@ -121,16 +121,19 @@ in client code, which is what keeps this working without CORS.
 
 All commands run from `frontend/`.
 
-| Script               | What it does                                                                  |
-| -------------------- | ----------------------------------------------------------------------------- |
-| `npm run dev`        | Vite dev server on `:5173` with the `/agent` + `/health` proxy                |
-| `npm run build`      | Typecheck (`tsc`) + production build to `dist/`                               |
-| `npm run preview`    | Serve the built `dist/` (simulates same-origin production)                    |
-| `npm run test`       | Run the test suite once (`vitest run`)                                        |
-| `npm run test:watch` | Run the test suite in watch mode                                              |
-| `npm run lint`       | ESLint (boundaries + global bans)                                             |
-| `npm run format`     | Prettier write                                                                |
-| `npm run check`      | **The gate**: `prettier --check` → `tsc` → `eslint` → `vitest` → `vite build` |
+| Script                  | What it does                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm run dev`           | Vite dev server on `:5173` with the `/agent` + `/health` proxy                                     |
+| `npm run build`         | Typecheck (`tsc`) + production build to `dist/`                                                    |
+| `npm run preview`       | Serve the built `dist/` (simulates same-origin production)                                         |
+| `npm run test`          | Run the test suite once (`vitest run`)                                                             |
+| `npm run test:watch`    | Run the test suite in watch mode                                                                   |
+| `npm run test:coverage` | Run the suite with coverage + enforced thresholds (`vitest run --coverage`)                        |
+| `npm run test:e2e`      | Browser e2e + accessibility suite (Playwright, against the production build)                       |
+| `npm run lint`          | ESLint (boundaries + global bans)                                                                  |
+| `npm run format`        | Prettier write                                                                                     |
+| `npm run check:bundle`  | Check the built bundle against the size budgets in `scripts/check-bundle-size.mjs`                 |
+| `npm run check`         | **The gate**: `prettier --check` → `tsc` → `eslint` → `vitest` → `vite build` → bundle-size budget |
 
 A change is done only when `npm run check` is green.
 
@@ -265,6 +268,12 @@ frontend/
 ├── index.html
 ├── vite.config.ts              # dev server + /agent,/health proxy + vitest config
 ├── eslint.config.js            # flat config: boundaries + global bans
+├── playwright.config.ts        # e2e + a11y config (production build, vite preview)
+├── e2e/                        # Playwright specs, run in real Chromium
+│   ├── chat.spec.ts            # question → answer, guardrail block, retry
+│   └── accessibility.spec.ts   # axe-core WCAG 2 A/AA + 2.1/2.2 AA
+├── scripts/
+│   └── check-bundle-size.mjs   # raw/gzip bundle-size budgets (CI gate)
 ├── .env.example
 └── src/
     ├── main.tsx                # bootstrap() → <AppProviders> → <App/>
@@ -298,6 +307,7 @@ frontend/
     │       └── index.ts
     ├── shared/
     │   ├── appContext.tsx      # AppContext + narrow hooks (useHttp, useStorage, …)
+    │   ├── errorReporter.ts    # window error/rejection → Logger port
     │   ├── i18n/strings.ts     # ALL Polish UI copy, in one place
     │   └── ui/cn.ts            # clsx + tailwind-merge helper
     ├── app/                    # thin delivery layer
@@ -322,9 +332,11 @@ imports only feature public APIs. `fetch`, `localStorage`, `console.*`, and
 ## Testing
 
 - Unit tests are colocated (`*.test.ts(x)`). The suite covers the adapter's
-  status→error mapping, the full polling lifecycle (queued → running →
+  status→error mapping (including the request timeout that aborts a hung
+  backend), the full polling lifecycle (queued → running →
   success/failure, stop-on-terminal, the 400 guardrail path), thread
-  persistence, the config loader, and the answer/source rendering.
+  persistence, the config loader, the `VITE_*` override branches, the global
+  error reporter, and the answer/source rendering.
 - **Ports are faked, never module-mocked.** Feature tests inject in-memory
   fakes via `createTestContext()` from `src/test/fakes.ts` (plus a real
   jsdom-backed `localStorage` where a test asserts the raw store). The HTTP
@@ -341,8 +353,25 @@ imports only feature public APIs. `fetch`, `localStorage`, `console.*`, and
   backend-assigned thread id. Every response crosses the real zod schemas and
   the real status→error mapping; `onUnhandledFrame: 'error'` fails the test
   on any request the simulation does not model.
-- There is no browser e2e suite and no pixel/layout tests — behavior, not
-  rendering.
+- **Browser e2e + accessibility (Playwright + axe-core).** `npm run test:e2e`
+  builds the production bundle, serves it with `vite preview` and drives real
+  Chromium (`e2e/chat.spec.ts`): the full question → answer flow (with the
+  thread persisted to real browser localStorage), the 400 guardrail block
+  (with proof that no task polling ever starts), and failure → retry →
+  success. The backend is stubbed at the HTTP boundary with `page.route` —
+  the same boundary nginx proxies in production. `e2e/accessibility.spec.ts`
+  runs axe-core (WCAG 2 A/AA, 2.1 A/AA, 2.2 AA) on the empty app and on a
+  rendered conversation; any violation fails the test.
+- **Backend contract (opt-in).** `src/schemas/health.contract.test.ts`
+  validates a _live_ `GET /agent/health` response against the exact zod
+  schemas the UI parses with. It runs only when `CONTRACT_BACKEND_URL` is
+  set — the `backend-contract` CI job sets it from the `BACKEND_URL`
+  repository variable; without it the suite skips, so local runs and the
+  default pipeline need no backend.
+- **Bundle size is budgeted.** `scripts/check-bundle-size.mjs` fails when the
+  emitted JS/CSS exceeds the per-kind raw/gzip budgets in the script —
+  growth users would pay in load time. It runs in CI after the build and as
+  the last step of `npm run check`.
 - **Coverage is enforced.** `npm run test:coverage` (v8 provider, also run in
   CI) fails if statements, branches, functions, or lines drop below the
   thresholds in `vite.config.ts` (currently 90/85/90/90, measured at ~96/94/96/97).
@@ -357,18 +386,26 @@ Run it with `npm run test`, or as part of the gate: `npm run check`.
 
 The pipeline lives in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 and runs on every push to `main`, every pull request, and on demand
-(`workflow_dispatch`). It has three jobs:
+(`workflow_dispatch`). It has six jobs:
 
-| Job                    | What it does                                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Lint, test & build** | Prettier format check, ESLint, Vitest unit + integration tests, production build (`tsc` + Vite). Uploads `dist/` as a run artifact.                                                                                                                                                                                                                                                           |
-| **Security scan**      | Runs after the CI job passes: `npm audit` on the production dependency tree (fails on HIGH/CRITICAL), gitleaks secret scan over the full commit history, Trivy filesystem scan of the repo/lockfile, and a Trivy scan of the built Docker image. Trivy findings are published as SARIF to **Security → Code scanning**; the job fails on HIGH/CRITICAL (unfixed vulnerabilities are ignored). |
-| **CodeQL analysis**    | Static application security testing (SAST) for JavaScript/TypeScript; results also land in **Security → Code scanning**.                                                                                                                                                                                                                                                                      |
+| Job                    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Lint, test & build** | Prettier format check, ESLint, Vitest unit + integration tests with enforced coverage thresholds, production build (`tsc` + Vite), and the bundle-size budget check. Uploads `dist/` and the lcov coverage report as run artifacts.                                                                                                                                                                                                                                    |
+| **Security scan**      | Runs after the CI job passes: `npm audit` on the production dependency tree (fails on HIGH/CRITICAL), gitleaks secret scan over the full commit history, Trivy filesystem scan of the repo/lockfile, a smoke test proving the built Docker image serves the app with its security headers, and a Trivy scan of the image. Trivy findings are published as SARIF to **Security → Code scanning**; the job fails on HIGH/CRITICAL (unfixed vulnerabilities are ignored). |
+| **e2e**                | Runs after the CI job passes: browser e2e + axe-core accessibility (Playwright) against the production build served by `vite preview`, backend stubbed at the HTTP boundary. The HTML report and traces are uploaded when the run fails.                                                                                                                                                                                                                               |
+| **Backend contract**   | Runs after the CI job passes, **only when the `BACKEND_URL` repository variable is set** (Settings → Secrets and variables → Actions → Variables): validates the live `GET /agent/health` endpoint against the exact zod schemas the UI parses with. Empty or missing variable → the job is skipped, so the default pipeline needs no backend.                                                                                                                         |
+| **Publish**            | Runs after CI + security scan pass, **main-branch pushes only**: builds the Docker image, pushes it to GHCR with an immutable `sha-<commit>` tag plus `latest`, generates a CycloneDX SBOM (with its checksum) and signs the image with cosign (keyless, OIDC via the workflow's `id-token`).                                                                                                                                                                          |
+| **CodeQL analysis**    | Static application security testing (SAST) for JavaScript/TypeScript; results also land in **Security → Code scanning**.                                                                                                                                                                                                                                                                                                                                               |
 
 Security hygiene baked into the workflow: all third-party actions are pinned
-to exact release tags, the automatic job token is least-privilege
-(`contents: read`, `actions: write`, `security-events: write`), and a
-concurrency group cancels stale in-flight runs per branch.
+to full commit SHAs (the release tag stays in a trailing comment so
+Dependabot can update both), downloaded scan binaries (gitleaks, syft) are
+verified against their published SHA-256 checksums before use, Dependabot
+(`.github/dependabot.yml`) keeps npm dependencies, actions, and Docker base
+images current on a weekly schedule, the automatic job token is
+least-privilege (`contents: read`, `actions: write`, `security-events:
+write`; `packages: write` + `id-token: write` only on the publish job), and
+a concurrency group cancels stale in-flight runs per branch.
 
 If a scan gate is too strict for the current dependency baseline, adjust it in
 `ci.yml` (e.g. Trivy `severity: CRITICAL` or `npm audit --audit-level=critical`)
@@ -420,6 +457,21 @@ exist and the UI compose fails fast — start the backend first.
 | `nginx/default.conf`          | SPA fallback + `/agent`, `/health` reverse proxy to the API          |
 | `nginx/security-headers.conf` | CSP + security headers (tuned for a same-origin SPA)                 |
 | `.dockerignore`               | Keeps `node_modules` / `dist` / `.git` / `.env` out of the build     |
+
+### Image publishing (GHCR)
+
+Pushes to `main` additionally trigger the **Publish** CI job, which pushes
+the image to GHCR as `ghcr.io/<owner>/<repo>:sha-<commit>` (immutable) and
+`:latest`, alongside a CycloneDX SBOM (with its checksum) and a keyless
+cosign signature bound to the workflow run's GitHub OIDC identity:
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:sha-<commit-sha>
+cosign verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-subject '.*repo/<owner>/<repo>.*ref:refs/heads/main.*' \
+  ghcr.io/<owner>/<repo>:sha-<commit-sha>
+```
 
 ---
 

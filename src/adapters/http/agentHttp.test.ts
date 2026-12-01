@@ -186,7 +186,11 @@ describe('getHealth', () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(200, { status: 'ok' }))
 
     await expect(http.getHealth()).resolves.toEqual({ status: 'ok' })
-    expect(mockFetch).toHaveBeenCalledWith('/agent/health', undefined)
+    // Every request now carries an AbortSignal for the timeout deadline.
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/agent/health',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
   })
 
   it('resolves degraded on 503 instead of throwing', async () => {
@@ -230,7 +234,10 @@ describe('getToolStatus', () => {
       connected: ['rag_default', 'rag_iso20022', 'rag_iso8583'],
       startup_errors: ['jira: przerwane podczas startu'],
     })
-    expect(mockFetch).toHaveBeenCalledWith('/agent/health', undefined)
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/agent/health',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
   })
 
   it('tolerates a partial body — unknown keys are stripped, missing fields become absent', async () => {
@@ -274,5 +281,36 @@ describe('getToolStatus', () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(200)
+  })
+})
+
+describe('request timeout', () => {
+  it('aborts a hung request and reports a timeout, not a generic network error', async () => {
+    // A fetch that never settles until it is aborted — the shape of a
+    // hung backend.
+    mockFetch.mockImplementationOnce(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const error = new Error('The operation was aborted.')
+            error.name = 'AbortError'
+            reject(error)
+          })
+        }),
+    )
+    const slowHttp = createAgentHttp({ timeoutMs: 50 })
+
+    const error = await catchError(slowHttp.getHealth())
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(0)
+    expect((error as ApiError).message).toBe('Network error: request timed out')
+  })
+
+  it('does not abort a fast request — the deadline timer is cleared on settle', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { status: 'ok' }))
+    const slowHttp = createAgentHttp({ timeoutMs: 50 })
+
+    await expect(slowHttp.getHealth()).resolves.toEqual({ status: 'ok' })
   })
 })
