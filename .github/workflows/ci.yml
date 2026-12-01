@@ -10,7 +10,8 @@
 #                    * gitleaks         - hardcoded secrets across the full git history
 #                    * Trivy (filesystem) - repo + lockfile vulnerabilities, secrets, misconfigurations
 #                    * Docker smoke test - the built image serves the app with its
-#                                          security headers and loads its JS bundle
+#                                          security headers, loads its JS bundle
+#                                          and proxies to a stand-in backend
 #                    * Trivy (image)    - Docker image vulnerabilities, secrets, misconfigurations
 #                    SARIF reports are published to GitHub Code scanning.
 #   e2e            - runs after ci succeeds: browser e2e + accessibility
@@ -170,17 +171,36 @@ jobs:
         run: docker build --tag iso-insight-ui:ci .
 
       # The image must actually serve the app: index.html with the
-      # Content-Security-Policy header and the JS bundle it references.
-      # Trivy would happily scan an image that crashes on boot.
+      # Content-Security-Policy header, the JS bundle it references, and a
+      # working /agent reverse proxy. Trivy would happily scan an image that
+      # crashes on boot.
+      #
+      # The nginx config proxies /agent and /health to the host name
+      # "iso-insight-api" (the backend container on the compose network).
+      # nginx exits at startup when that name cannot be resolved, so the
+      # stand-in container below is required — it answers 200 JSON on every
+      # route, which also lets the test verify the proxy path end to end.
       - name: Smoke test the Docker image
         run: |
-          docker run -d --name iso-insight-smoke -p 4180:80 iso-insight-ui:ci
-          trap 'docker rm -f iso-insight-smoke >/dev/null 2>&1 || true' EXIT
+          cat > /tmp/fake-api.conf <<'CONF'
+          server {
+              listen 8000;
+              default_type application/json;
+              return 200 '{"status":"ok","workers":1,"connected":[],"startup_errors":[]}';
+          }
+          CONF
+          docker network create iso-smoke
+          trap 'docker rm -f iso-insight-smoke iso-insight-api >/dev/null 2>&1 || true; docker network remove iso-smoke >/dev/null 2>&1 || true' EXIT
+          docker run -d --name iso-insight-api --network iso-smoke \
+            -v /tmp/fake-api.conf:/etc/nginx/conf.d/default.conf:ro nginx:alpine
+          docker run -d --name iso-insight-smoke --network iso-smoke -p 4180:80 iso-insight-ui:ci
           for i in $(seq 1 30); do
             if curl -fsS -o /dev/null http://localhost:4180/; then break; fi
             sleep 1
           done
-          curl -fsS -o /dev/null http://localhost:4180/
+          # On failure, dump the container's stderr (nginx config errors land
+          # there) before giving up.
+          curl -fsS -o /dev/null http://localhost:4180/ || { docker logs --tail 50 iso-insight-smoke; exit 1; }
           # The security headers must be present on the response.
           curl -fsSI http://localhost:4180/ | grep -qi '^content-security-policy:'
           # The page must be the SPA and reference the built JS bundle.
@@ -189,6 +209,9 @@ jobs:
           ASSET=$(echo "$HTML" | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -n 1)
           test -n "$ASSET"
           curl -fsS "http://localhost:4180$ASSET" -o /dev/null
+          # The reverse proxy must forward to the (fake) backend: the stand-in's
+          # exact 200 JSON body must come back through nginx.
+          curl -fsS http://localhost:4180/agent/health | grep -q '"status":"ok"'
 
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
