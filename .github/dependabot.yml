@@ -1,0 +1,26 @@
+# Dependabot: keep the three dependency surfaces current. Without this, npm
+# patches, action updates and Docker base-image CVE fixes all wait for a
+# manual update. Actions are pinned by commit SHA with the release tag in a
+# comment (see ci.yml) — Dependabot reads the comment and updates both.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One reviewable PR per ecosystem instead of one per package.
+      production:
+        dependency-type: production
+      development:
+        dependency-type: development
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

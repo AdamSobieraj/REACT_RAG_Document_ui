@@ -14,7 +14,12 @@
 #   codeql         - static application security testing (SAST) for JavaScript/TypeScript.
 #
 # Security notes:
-#   - All third-party actions are pinned to exact release tags.
+#   - All third-party actions are pinned to a full commit SHA; the release
+#     tag is kept in a trailing comment so Dependabot can update both.
+#   - Downloaded binaries (gitleaks) are verified against a published
+#     SHA-256 checksum before use.
+#   - Dependabot keeps npm dependencies, actions and Docker base images
+#     current on a weekly schedule (see .github/dependabot.yml).
 #   - The job token is least-privilege (see "permissions" below).
 #   - Trivy fails the pipeline on HIGH/CRITICAL findings; unfixed
 #     vulnerabilities are ignored (no available update yet). Relax to
@@ -50,10 +55,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
@@ -72,11 +77,21 @@ jobs:
         # the thresholds in vite.config.ts.
         run: npm run test:coverage
 
+      # The lcov file is small and readable — handy for tracking coverage
+      # trends over time without re-running the suite.
+      - name: Upload coverage report (lcov)
+        if: hashFiles('coverage/lcov.info') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          retention-days: 7
+
       - name: Production build (tsc + Vite)
         run: npm run build
 
       - name: Upload production build
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist/
@@ -91,12 +106,12 @@ jobs:
       # Full history is required so gitleaks can inspect every commit,
       # not just the tip.
       - name: Checkout (full history)
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
@@ -109,6 +124,9 @@ jobs:
       - name: Install gitleaks
         run: |
           curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          # Verify the download against the checksum published on the release
+          # page — a corrupted or tampered binary must never run.
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz' | sha256sum --check -
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           sudo install /tmp/gitleaks /usr/local/bin/gitleaks
 
@@ -117,7 +135,7 @@ jobs:
         run: gitleaks detect --source . --redact --no-banner --verbose --exit-code 1
 
       - name: Trivy filesystem scan (repository + lockfile)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -131,7 +149,7 @@ jobs:
         run: docker build --tag iso-insight-ui:ci .
 
       - name: Trivy image scan
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           scan-type: image
           image-ref: iso-insight-ui:ci
@@ -145,7 +163,7 @@ jobs:
       # step failed, as long as the SARIF file was produced.
       - name: Publish filesystem scan report
         if: always() && hashFiles('trivy-filesystem.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4.39.5
+        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
         with:
           sarif_file: trivy-filesystem.sarif
           # Unique category per upload: GitHub allows one SARIF upload per
@@ -154,7 +172,7 @@ jobs:
 
       - name: Publish image scan report
         if: always() && hashFiles('trivy-image.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4.39.5
+        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
         with:
           sarif_file: trivy-image.sarif
           category: trivy-image
@@ -165,14 +183,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4.39.5
+        uses: github/codeql-action/init@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
         with:
           languages: javascript-typescript
 
       - name: Analyze
-        uses: github/codeql-action/analyze@v4.39.5
+        uses: github/codeql-action/analyze@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
         with:
           category: '/language:javascript-typescript'
