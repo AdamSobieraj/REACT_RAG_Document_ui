@@ -342,11 +342,11 @@ The pipeline lives in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 and runs on every push to `main`, every pull request, and on demand
 (`workflow_dispatch`). It has three jobs:
 
-| Job | What it does |
-| --- | --- |
-| **Lint, test & build** | Prettier format check, ESLint, Vitest unit tests, production build (`tsc` + Vite). Uploads `dist/` as a run artifact. |
-| **Security scan** | Runs after the CI job passes: `npm audit` on the production dependency tree (fails on HIGH/CRITICAL), gitleaks secret scan over the full commit history, Trivy filesystem scan of the repo/lockfile, and a Trivy scan of the built Docker image. Trivy findings are published as SARIF to **Security → Code scanning**; the job fails on HIGH/CRITICAL (unfixed vulnerabilities are ignored). |
-| **CodeQL analysis** | Static application security testing (SAST) for JavaScript/TypeScript; results also land in **Security → Code scanning**. |
+| Job                    | What it does                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Lint, test & build** | Prettier format check, ESLint, Vitest unit tests, production build (`tsc` + Vite). Uploads `dist/` as a run artifact.                                                                                                                                                                                                                                                                         |
+| **Security scan**      | Runs after the CI job passes: `npm audit` on the production dependency tree (fails on HIGH/CRITICAL), gitleaks secret scan over the full commit history, Trivy filesystem scan of the repo/lockfile, and a Trivy scan of the built Docker image. Trivy findings are published as SARIF to **Security → Code scanning**; the job fails on HIGH/CRITICAL (unfixed vulnerabilities are ignored). |
+| **CodeQL analysis**    | Static application security testing (SAST) for JavaScript/TypeScript; results also land in **Security → Code scanning**.                                                                                                                                                                                                                                                                      |
 
 Security hygiene baked into the workflow: all third-party actions are pinned
 to exact release tags, the automatic job token is least-privilege
