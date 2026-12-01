@@ -1,8 +1,9 @@
 # CI pipeline for the ISO Insight UI (Vite + React SPA).
 #
 # Jobs:
-#   ci             - format check (Prettier), lint (ESLint), unit tests with
-#                    coverage thresholds (Vitest), production build (tsc + Vite);
+#   ci             - format check (Prettier), lint (ESLint), unit +
+#                    integration tests with coverage thresholds (Vitest),
+#                    production build (tsc + Vite);
 #                    uploads dist/ as an artifact.
 #   security-scan  - runs after ci succeeds:
 #                    * npm audit        - production dependency vulnerabilities
@@ -66,7 +67,7 @@ jobs:
       - name: Lint (ESLint)
         run: npm run lint
 
-      - name: Run unit tests with coverage (Vitest)
+      - name: Run unit + integration tests with coverage (Vitest)
         # Fails if the suite, a single file, or the whole project drops below
         # the thresholds in vite.config.ts.
         run: npm run test:coverage

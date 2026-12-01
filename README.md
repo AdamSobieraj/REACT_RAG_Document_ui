@@ -63,7 +63,7 @@ The UI also polls `/agent/health` every 30 s and shows a live status pill
 | Data contracts | zod v4, parsed at the adapter boundary, `z.infer`      |
 | Styling        | Tailwind CSS (blue theme)                              |
 | Answer render  | react-markdown + remark-gfm                            |
-| Testing        | Vitest + Testing Library                               |
+| Testing        | Vitest + Testing Library + MSW                         |
 | Quality gates  | ESLint 9 (flat) + `eslint-plugin-boundaries`, Prettier |
 
 The codebase follows a **hexagonal (ports & adapters)** layout: features and
@@ -126,8 +126,8 @@ All commands run from `frontend/`.
 | `npm run dev`        | Vite dev server on `:5173` with the `/agent` + `/health` proxy                |
 | `npm run build`      | Typecheck (`tsc`) + production build to `dist/`                               |
 | `npm run preview`    | Serve the built `dist/` (simulates same-origin production)                    |
-| `npm run test`       | Run the unit suite once (`vitest run`)                                        |
-| `npm run test:watch` | Run the unit suite in watch mode                                              |
+| `npm run test`       | Run the test suite once (`vitest run`)                                        |
+| `npm run test:watch` | Run the test suite in watch mode                                              |
 | `npm run lint`       | ESLint (boundaries + global bans)                                             |
 | `npm run format`     | Prettier write                                                                |
 | `npm run check`      | **The gate**: `prettier --check` → `tsc` → `eslint` → `vitest` → `vite build` |
@@ -330,7 +330,19 @@ imports only feature public APIs. `fetch`, `localStorage`, `console.*`, and
   jsdom-backed `localStorage` where a test asserts the raw store). The HTTP
   adapter test exercises the real `fetch` boundary (the network is stubbed at
   `fetch()`, not the `AgentHttp` port).
-- There is no e2e suite and no pixel/layout tests — behavior, not rendering.
+- **Integration layer: the real app against an MSW-simulated backend.**
+  `src/app/App.integration.test.tsx` mounts `<App />` exactly the way
+  `main.tsx` does — the real `bootstrap()` wiring (real fetch adapter, real
+  `localStorage`, real config) under `StrictMode` — and drives it through the
+  full flows at the HTTP boundary: submit → poll → render → persist (asserting
+  the anonymous user id and fresh thread id the request carried), the 400
+  guardrail block (with proof that no polling starts), failure → retry →
+  success, the 503 broker-down banner, and follow-up questions reusing the
+  backend-assigned thread id. Every response crosses the real zod schemas and
+  the real status→error mapping; `onUnhandledFrame: 'error'` fails the test
+  on any request the simulation does not model.
+- There is no browser e2e suite and no pixel/layout tests — behavior, not
+  rendering.
 - **Coverage is enforced.** `npm run test:coverage` (v8 provider, also run in
   CI) fails if statements, branches, functions, or lines drop below the
   thresholds in `vite.config.ts` (currently 90/85/90/90, measured at ~96/94/96/97).
@@ -349,7 +361,7 @@ and runs on every push to `main`, every pull request, and on demand
 
 | Job                    | What it does                                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Lint, test & build** | Prettier format check, ESLint, Vitest unit tests, production build (`tsc` + Vite). Uploads `dist/` as a run artifact.                                                                                                                                                                                                                                                                         |
+| **Lint, test & build** | Prettier format check, ESLint, Vitest unit + integration tests, production build (`tsc` + Vite). Uploads `dist/` as a run artifact.                                                                                                                                                                                                                                                           |
 | **Security scan**      | Runs after the CI job passes: `npm audit` on the production dependency tree (fails on HIGH/CRITICAL), gitleaks secret scan over the full commit history, Trivy filesystem scan of the repo/lockfile, and a Trivy scan of the built Docker image. Trivy findings are published as SARIF to **Security → Code scanning**; the job fails on HIGH/CRITICAL (unfixed vulnerabilities are ignored). |
 | **CodeQL analysis**    | Static application security testing (SAST) for JavaScript/TypeScript; results also land in **Security → Code scanning**.                                                                                                                                                                                                                                                                      |
 
