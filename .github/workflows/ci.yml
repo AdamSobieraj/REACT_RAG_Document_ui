@@ -3,12 +3,14 @@
 # Jobs:
 #   ci             - format check (Prettier), lint (ESLint), unit +
 #                    integration tests with coverage thresholds (Vitest),
-#                    production build (tsc + Vite);
-#                    uploads dist/ as an artifact.
+#                    production build (tsc + Vite), bundle-size budget
+#                    check; uploads dist/ and coverage/lcov.info as artifacts.
 #   security-scan  - runs after ci succeeds:
 #                    * npm audit        - production dependency vulnerabilities
 #                    * gitleaks         - hardcoded secrets across the full git history
 #                    * Trivy (filesystem) - repo + lockfile vulnerabilities, secrets, misconfigurations
+#                    * Docker smoke test - the built image serves the app with its
+#                                          security headers and loads its JS bundle
 #                    * Trivy (image)    - Docker image vulnerabilities, secrets, misconfigurations
 #                    SARIF reports are published to GitHub Code scanning.
 #   codeql         - static application security testing (SAST) for JavaScript/TypeScript.
@@ -90,6 +92,12 @@ jobs:
       - name: Production build (tsc + Vite)
         run: npm run build
 
+      - name: Check bundle size budget
+        # Fails when the emitted bundle exceeds the budgets in
+        # scripts/check-bundle-size.mjs — growth users would pay in load
+        # time.
+        run: node scripts/check-bundle-size.mjs
+
       - name: Upload production build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -147,6 +155,27 @@ jobs:
 
       - name: Build Docker image
         run: docker build --tag iso-insight-ui:ci .
+
+      # The image must actually serve the app: index.html with the
+      # Content-Security-Policy header and the JS bundle it references.
+      # Trivy would happily scan an image that crashes on boot.
+      - name: Smoke test the Docker image
+        run: |
+          docker run -d --name iso-insight-smoke -p 4180:80 iso-insight-ui:ci
+          trap 'docker rm -f iso-insight-smoke >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://localhost:4180/; then break; fi
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://localhost:4180/
+          # The security headers must be present on the response.
+          curl -fsSI http://localhost:4180/ | grep -qi '^content-security-policy:'
+          # The page must be the SPA and reference the built JS bundle.
+          HTML=$(curl -fsS http://localhost:4180/)
+          echo "$HTML" | grep -q '<title>ISO Insight</title>'
+          ASSET=$(echo "$HTML" | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -n 1)
+          test -n "$ASSET"
+          curl -fsS "http://localhost:4180$ASSET" -o /dev/null
 
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
