@@ -7,9 +7,12 @@
 # for the Vite dev proxy (same-origin, no CORS) — see nginx/default.conf.
 
 # ── 1. Build ────────────────────────────────────────────────────────────
-# Node 22 LTS (glibc) satisfies Vite 8. glibc is used (not alpine/musl) so the
-# native build deps (rolldown / lightningcss) always resolve a prebuilt binary
-# from the committed lockfile. This stage is throwaway — only dist/ is copied out.
+# Node 25 (glibc) satisfies Vite 8. glibc is used (not alpine/musl) so the
+# native build deps (rolldown / lightningcss) always resolve a prebuilt
+# binary from the committed lockfile. Keep ALL platform-optional entries in
+# package-lock.json: npm 11 (Node >= 25) fails `npm ci` if any of them is
+# missing, even for platforms this build never installs for.
+# This stage is throwaway — only dist/ is copied out.
 FROM node:25-slim AS build
 WORKDIR /app
 
