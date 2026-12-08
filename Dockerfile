@@ -13,7 +13,7 @@
 # package-lock.json: npm 11 (Node >= 25) fails `npm ci` if any of them is
 # missing, even for platforms this build never installs for.
 # This stage is throwaway — only dist/ is copied out.
-FROM node:25-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 
 # Install deps first so the layer is cached until the lockfile changes.
