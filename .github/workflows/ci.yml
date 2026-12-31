@@ -413,17 +413,30 @@ jobs:
   # SonarQube: CONDITIONAL — runs only when the repo has a SONAR_HOST_URL
   # variable and a SONAR_TOKEN secret (Settings > Secrets and variables >
   # Actions). The quality gate is enforced server-side.
+  #
+  # The `secrets` context is not available in `if` conditions at all
+  # (job- or step-level — GitHub rejects it at validation time), so
+  # "is the token set?" is exposed as a job-level env value (where
+  # `secrets` is allowed) and each step gates on that. When the token
+  # is missing, every step is skipped and the job does not fail.
   sonarqube:
     name: SonarQube analysis
-    if: vars.SONAR_HOST_URL != '' && secrets.SONAR_TOKEN != ''
+    if: vars.SONAR_HOST_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
     steps:
       - name: Checkout
+        if: ${{ env.HAS_SONAR_TOKEN == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: SonarQube scan
-        uses: SonarSource/sonarqube-scan@v7
+        if: ${{ env.HAS_SONAR_TOKEN == 'true' }}
+        # The repo was renamed from SonarSource/sonarqube-scan to
+        # SonarSource/sonarqube-scan-action (the old name no longer
+        # resolves). Pinned to the v7 commit SHA.
+        uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
